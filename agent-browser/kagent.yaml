@@ -1,0 +1,62 @@
+# An agent whose sandbox has a headless browser.
+#   kubectl apply -f kagent.yaml
+# The names of the worker pool, the snapshot bucket and the ModelConfig are the
+# ones a development install of kagent creates; change them to yours.
+
+# The page under test is on localhost and needs no rule. This one host is here
+# to show a page the egress gateway intercepts.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: browser
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://api.github.com
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: browser
+  namespace: kagent
+spec:
+  kagent: {}
+  workload:
+    # By digest: kagent refuses a tag.
+    image: localhost:5001/agent-images/kagent-browser@sha256:00d7a247acdc04aa518de87271d24e891477ffe7ca37d916e6b1946e3e444d2c
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: page-tester
+  namespace: kagent
+spec:
+  harnessRef:
+    name: browser
+  egressPolicyRefs:
+    - name: browser
+  template:
+    inline:
+      description: Serves a page in its sandbox and tests it in a headless browser.
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        Your sandbox has Node, Playwright and headless Chromium. Download
+        nothing: `require("playwright")` works from any directory and finds
+        its browser. An `import` does not, so write CommonJS.
+
+        To check a page, serve it on 127.0.0.1, open it with Playwright, and
+        save a screenshot under /data/workspace. Launch with
+        `chromium.launch({ chromiumSandbox: true })`.
+
+        Before the first HTTPS page from another host, run `trust-egress-ca`
+        once. Only the hosts your policy names can be reached; a page that
+        loads a script from any other host will not get it.
+
+        No process survives between turns. Start your server and the browser
+        again in each turn; the files are still there.

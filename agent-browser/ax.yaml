@@ -1,0 +1,54 @@
+# A task on the browser image, with no model: it runs the image's own check.
+#   ax apply -f ax.yaml
+#   ax resume task browser-check
+#   ax ssh browser-check -- cat /workspace/browser.log
+#   ax ssh browser-check -- cat /workspace/page.png > page.png
+
+# The page under test is on localhost and needs no rule. This one host is here
+# to show a page the egress gateway intercepts.
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: browser
+  atespace: default
+spec:
+  egress:
+    - https:
+        hostnames:
+          - api.github.com
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: browser-check
+  atespace: default
+spec:
+  profile:
+    # By digest.
+    image: localhost:5001/agent-images/ax-browser@sha256:b3915022a667e279c67574bff5d0852ee232018efb92e141918c5638c788a8e7
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+  gateway:
+    name: browser
+  # For `ax ssh`.
+  debug: true
+  # A resume runs these again from the first line, on the /workspace it left.
+  commands:
+    - bash
+    - -c
+    - |
+      exec >> /workspace/browser.log 2>&1
+      echo "--- $(date -u +%FT%TZ)"
+      mkdir -p "$HOME"
+      url=https://api.github.com/zen
+      if [ -f "$HOME/.pki/nssdb/cert9.db" ]; then
+        echo "NSS database: kept"
+      else
+        # Once without the egress CA, to show the failure.
+        node /opt/browser-check/check.js /workspace $url
+        trust-egress-ca
+      fi
+      node /opt/browser-check/check.js /workspace $url
+      echo "exit $?"

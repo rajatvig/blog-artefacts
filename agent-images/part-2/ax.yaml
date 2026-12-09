@@ -1,0 +1,97 @@
+# Two tasks, one on the Nix image and one on the mise image, with no model.
+#   ax apply -f ax.yaml
+#   ax resume task nix-tools && ax resume task mise-tools
+#   ax ssh nix-tools -- cat /workspace/nix.log
+#   ax ssh mise-tools -- cat /workspace/mise.log
+
+# What Nix and mise call for the two installs below.
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: tools
+  atespace: default
+spec:
+  egress:
+    - https:
+        hostnames:
+          - channels.nixos.org
+          - api.github.com
+          - github.com
+          - codeload.github.com
+          - cache.nixos.org
+          - mise-versions.jdx.dev
+          - nodejs.org
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: nix-tools
+  atespace: default
+spec:
+  profile:
+    # By digest.
+    image: localhost:5001/agent-images/ax-nix@sha256:03d1aaa338b345dd5c9a71339a9f903cd7f54835fdc97116a4b825040de95f6d
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+  gateway:
+    name: tools
+  # For `ax ssh`.
+  debug: true
+  # A resume runs these again from the first line, on the /workspace it left.
+  commands:
+    - bash
+    - -c
+    - |
+      exec >> /workspace/nix.log 2>&1
+      echo "--- $(date -u +%FT%TZ)"
+      mkdir -p "$HOME"
+      echo "store paths: $(ls /nix/store | wc -l)"
+      nix build --impure --no-link --print-out-paths --expr \
+        'derivation { name = "built-in-an-actor"; system = builtins.currentSystem; builder = "/bin/sh"; args = [ "-c" "echo ok > $out" ]; }' 2>&1 | tail -n 1
+      if command -v rg > /dev/null; then
+        echo "rg: kept"
+      else
+        echo "rg: not found, installing"
+        started=$(date +%s)
+        nix profile install nixpkgs#ripgrep 2>&1 | tail -n 3
+        echo "installed in $(( $(date +%s) - started ))s"
+      fi
+      rg --version | head -n 1
+      echo "store paths: $(ls /nix/store | wc -l)"
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: mise-tools
+  atespace: default
+spec:
+  profile:
+    # By digest.
+    image: localhost:5001/agent-images/ax-mise@sha256:6fee9bbd896e89000b7da9100f750df5a0b02361c969b5af473fb2f155bb7d76
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+  gateway:
+    name: tools
+  # For `ax ssh`.
+  debug: true
+  # A resume runs these again from the first line, on the /workspace it left.
+  commands:
+    - bash
+    - -c
+    - |
+      exec >> /workspace/mise.log 2>&1
+      echo "--- $(date -u +%FT%TZ)"
+      mkdir -p "$HOME"
+      if command -v node > /dev/null; then
+        echo "node: kept"
+      else
+        started=$(date +%s)
+        mise use --global node@24 2>&1 | grep -v attempt | tail -n 2
+        echo "installed in $(( $(date +%s) - started ))s"
+      fi
+      node --version
+      du -sh "$HOME/.local/share/mise" | cut -f1

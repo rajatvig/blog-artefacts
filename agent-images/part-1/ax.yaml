@@ -1,0 +1,54 @@
+# A task on an image of your own, with no model in it.
+#   ax apply -f ax.yaml
+#   ax resume task hello
+#   ax ssh hello -- cat /workspace/hello.log
+#   ax suspend task hello
+
+# Every host the task may reach. AX's counterpart of a kagent EgressPolicy.
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: github
+  atespace: default
+spec:
+  egress:
+    - https:
+        hostnames:
+          - github.com
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: hello
+  atespace: default
+spec:
+  profile:
+    # By digest.
+    image: localhost:5001/agent-images/ax@sha256:c3242eb825e525b9f04c540c593fea9e84df2992da93e424b158c644b487b968
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+  gateway:
+    name: github
+  # For `ax ssh`.
+  debug: true
+  # A resume runs these again from the first line, on the /workspace it left.
+  commands:
+    - bash
+    - -c
+    - |
+      exec >> /workspace/hello.log 2>&1
+      echo "--- $(date -u +%FT%TZ)"
+      echo "user $(id -un), uid $(id -u), home $HOME"
+      mkdir -p "$HOME" && cd "$HOME"
+      echo "from before: notes.txt $(cat notes.txt 2> /dev/null || echo none), /tmp/scratch.txt $(cat /tmp/scratch.txt 2> /dev/null || echo none)"
+      if [ -d substrate ]; then
+        echo "clone: kept, at $(git -C substrate log -1 --format=%h)"
+      else
+        git clone --quiet --depth 1 https://github.com/agent-substrate/substrate.git
+        echo "clone: new, at $(git -C substrate log -1 --format=%h)"
+      fi
+      curl -sS -m 10 -o /dev/null https://example.com 2>&1 | tail -n 1
+      date -u +%T > notes.txt
+      date -u +%T > /tmp/scratch.txt

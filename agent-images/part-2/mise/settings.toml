@@ -1,0 +1,9 @@
+# mise settings for the image, copied to /etc/mise/config.toml.
+[settings]
+# A repository's config is ignored until `mise trust`; a tool whose source
+# publishes attestations fails to install without one.
+paranoid = true
+# asdf plugins are shell scripts fetched from Git.
+disable_backends = ["asdf"]
+# No .tool-versions, .nvmrc and the like.
+legacy_version_file = false

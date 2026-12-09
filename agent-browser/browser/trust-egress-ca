@@ -1,0 +1,28 @@
+#!/bin/sh
+# Chromium reads neither SSL_CERT_FILE nor the system's certificates, so a
+# page from a host the egress gateway intercepts fails with
+# net::ERR_CERT_AUTHORITY_INVALID. This puts the certificates of SSL_CERT_FILE
+# in the NSS database under the home, which Chromium does read. Run it once
+# in an actor; the database is on the volume, so it survives a suspend.
+# Running it again replaces what it added.
+set -eu
+bundle="${SSL_CERT_FILE:-}"
+if [ -z "$bundle" ] || [ ! -r "$bundle" ]; then
+    echo "trust-egress-ca: no SSL_CERT_FILE to read, nothing to do"
+    exit 0
+fi
+db="$HOME/.pki/nssdb"
+mkdir -p "$db"
+[ -f "$db/cert9.db" ] || certutil -d "sql:$db" -N --empty-password
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+awk -v dir="$work" '/BEGIN CERTIFICATE/{n++} n{print > (dir "/egress-" n ".pem")}' "$bundle"
+count=0
+for pem in "$work"/egress-*.pem; do
+    [ -f "$pem" ] || continue
+    name="$(basename "$pem" .pem)"
+    certutil -d "sql:$db" -D -n "$name" 2>/dev/null || true
+    certutil -d "sql:$db" -A -t C,, -n "$name" -i "$pem"
+    count=$((count + 1))
+done
+echo "trust-egress-ca: $count certificates from $bundle in $db"

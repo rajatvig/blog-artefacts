@@ -1,0 +1,60 @@
+# A task whose sandbox builds and runs a container image, with no model in it.
+#   ax apply -f ax.yaml
+#   ax resume task image-build
+#   ax ssh image-build -- cat /workspace/build.log
+#   ax suspend task image-build
+
+# What a pull from Docker Hub and an `apk add` call.
+apiVersion: ax.io/v1alpha1
+kind: Gateway
+metadata:
+  name: image-builds
+  atespace: default
+spec:
+  egress:
+    - https:
+        hostnames:
+          - auth.docker.io
+          - registry-1.docker.io
+          - production.cloudflare.docker.com
+          - production.cloudfront.docker.com
+          - docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com
+          - dl-cdn.alpinelinux.org
+---
+apiVersion: ax.io/v1alpha1
+kind: Task
+metadata:
+  name: image-build
+  atespace: default
+spec:
+  profile:
+    # By digest. No capabilities to ask for: AX adds SETUID, SETGID
+    # and CHOWN to every task.
+    image: localhost:5001/agent-images/ax-docker@sha256:a9403a650fea6702ce3d58338fcbceb999f1056c855771c6d2fd8121c75b0fff
+    resources:
+      limits:
+        cpu: "2"
+        memory: 4Gi
+  gateway:
+    name: image-builds
+  # For `ax ssh`.
+  debug: true
+  # A resume runs these again from the first line, on the /workspace it left.
+  commands:
+    - bash
+    - -c
+    - |
+      exec >> /workspace/build.log 2>&1
+      echo "--- $(date -u +%FT%TZ)"
+      eval "$(start-rootless-docker)" || exit 1
+      echo "images from before: $(docker images --format '{{.Repository}}:{{.Tag}}' | tr '\n' ' ')"
+      mkdir -p "$HOME/demo" && cd "$HOME/demo"
+      cat > Dockerfile <<'DOCKERFILE'
+      # syntax=docker/dockerfile:1
+      FROM alpine:3.22
+      RUN --mount=type=secret,id=ca,target=/etc/ssl/certs/ca-certificates.crt apk add --no-cache nginx
+      CMD ["nginx", "-g", "daemon off;"]
+      DOCKERFILE
+      docker build --quiet --network=host --secret id=ca,src="$SSL_CERT_FILE" -t demo-nginx:1 .
+      docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' demo-nginx
+      docker run --rm --network=none demo-nginx:1 nginx -v

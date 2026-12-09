@@ -1,0 +1,106 @@
+# Two agents, one whose sandbox has Nix and one whose sandbox has mise.
+#   kubectl apply -f kagent.yaml
+# The names of the worker pool, the snapshot bucket and the ModelConfig are the
+# ones a development install of kagent creates; change them to yours.
+
+# What `nix profile install nixpkgs#<package>` calls: the flake registry, the
+# nixpkgs source from GitHub, and the binary cache.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: nix
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://channels.nixos.org
+    - origin: https://api.github.com
+    - origin: https://github.com
+    - origin: https://codeload.github.com
+    - origin: https://cache.nixos.org
+---
+# What `mise use node` calls: mise's version index and Node's downloads. Every
+# other tool adds the host it is downloaded from.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: mise
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://mise-versions.jdx.dev
+    - origin: https://nodejs.org
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: nix
+  namespace: kagent
+spec:
+  kagent: {}
+  workload:
+    # By digest: kagent refuses a tag.
+    image: localhost:5001/agent-images/kagent-nix@sha256:380f01d447d0678edcc8962e3d2315b35d2bcabe63f8bf1684eb4ede8a906261
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: mise
+  namespace: kagent
+spec:
+  kagent: {}
+  workload:
+    # By digest: kagent refuses a tag.
+    image: localhost:5001/agent-images/kagent-mise@sha256:1c6d4f95552b35776da176e75ae80416ea622feaf3684318380fdeae854b62c8
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://ate-snapshots/kagent/
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: nix-tools
+  namespace: kagent
+spec:
+  harnessRef:
+    name: nix
+  egressPolicyRefs:
+    - name: nix
+  template:
+    inline:
+      description: Installs the tools it needs with Nix.
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You work in a sandbox that has Nix (Lix). Install a tool with
+        `nix profile install nixpkgs#<name>`, or run one once with
+        `nix shell nixpkgs#<name> -c <command>`.
+
+        What Nix installs does not survive between turns. If a command you
+        installed earlier is not found, install it again.
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: mise-tools
+  namespace: kagent
+spec:
+  harnessRef:
+    name: mise
+  egressPolicyRefs:
+    - name: mise
+  template:
+    inline:
+      description: Installs the tools it needs with mise.
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You work in a sandbox that has mise. Install a tool with
+        `mise use --global <tool>@<version>`. What mise installs is kept between
+        turns.
