@@ -4,7 +4,7 @@ One layer over part 1's images: Docker's static binaries, rootlesskit, `newuidma
 
 ```sh
 docker buildx bake --push                 # kagent-docker, ax-docker
-kubectl apply -f kagent.yaml              # needs capabilities on a Harness: kagent pull request 3816
+kubectl apply -f kagent.yaml              # needs capabilities on a Harness: kagent 1.1.0-beta1 or later
 ax apply -f ax.yaml && ax resume task image-build
 ax ssh image-build -- cat /workspace/build.log
 ```

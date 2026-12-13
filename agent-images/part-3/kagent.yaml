@@ -28,8 +28,7 @@ spec:
   workload:
     # By digest: kagent refuses a tag.
     image: localhost:5001/agent-images/kagent-docker@sha256:952493667623b7bea75b5cd4ab4aca912465c268cc6c585c834a9dbde3fa7efb
-  # The two capabilities the rootless daemon needs. The field is proposed in
-  # kagent pull request 3816; a release without it does not know it.
+  # The two capabilities the rootless daemon needs.
   securityContext:
     capabilities:
       add: [SETUID, SETGID]

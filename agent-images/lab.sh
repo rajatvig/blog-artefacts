@@ -13,9 +13,8 @@ set -euo pipefail
 
 AX_VERSION=${AX_VERSION:-v0.4.0}
 KAGENT_SRC=${KAGENT_SRC:-$PWD/.kagent}
-# The pull request that adds capabilities to a Harness, which part 3 needs.
-# Empty once it is in a release, or for parts 1 and 2 alone.
-KAGENT_PR=${KAGENT_PR:-3816}
+# A kagent pull request to check out before the build, if any.
+KAGENT_PR=${KAGENT_PR:-}
 REGISTRY=localhost:5001
 KAGENT_CLUSTER=${KAGENT_CLUSTER:-kagent}
 
